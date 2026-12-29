@@ -1,0 +1,34 @@
+{
+  "name": "guess-who-party",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "dev:local": "firebase emulators:exec --project demo-guess-who --only auth,database --ui \"vite --mode emulator\"",
+    "avatars:build": "node scripts/avatars.mjs build",
+    "avatars:seed": "node scripts/avatars.mjs seed"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "^6.0.1",
+    "firebase": "^13.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "firebase-tools": "^15.40.0",
+    "oxlint": "^1.98.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5"
+  },
+  "description": "Realtime \"Who am I?\" party game for 2-4 players on phones (landscape), built with React, Vite and Firebase."
+}
