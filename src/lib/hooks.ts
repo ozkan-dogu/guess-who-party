@@ -93,8 +93,11 @@ export function isOnline(online: OnlineMap, id: string): boolean {
  * Anahtar roomCode + playerId + round içerir; yeni turda board otomatik temiz başlar,
  * eski turların anahtarları silinir.
  */
-export function useBoard(storageKey: string) {
-  const [closed, setClosed] = useState<Set<string>>(() => new Set(readJSON<string[]>(storageKey, [])))
+export function useBoard(storageKey: string, serverKnocked: string[] = []) {
+  // Bu cihazda kayıt yoksa (ör. koltuk başka cihazdan devralındı) sunucudaki devrik kartlardan başla.
+  const [closed, setClosed] = useState<Set<string>>(
+    () => new Set(readJSON<string[] | null>(storageKey, null) ?? serverKnocked),
+  )
 
   useEffect(() => {
     writeJSON(storageKey, [...closed])

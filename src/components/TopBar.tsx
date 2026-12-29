@@ -119,7 +119,7 @@ export function TopBar({ ids, players, currentId, online, total, canSkip, busy, 
               <p className="truncate text-[length:clamp(12px,4.6dvh,22px)] leading-tight font-extrabold text-amber-100 uppercase drop-shadow">
                 {card ? card.name : 'Sonraki turda'}
               </p>
-              <MiniRack seed={id} total={total} knocked={knocked} />
+              <MiniRack seed={p.seed} total={total} knocked={knocked} />
               {done ? (
                 <p
                   className={`mt-[0.3dvh] truncate text-[length:clamp(8px,2.4dvh,12px)] font-bold ${

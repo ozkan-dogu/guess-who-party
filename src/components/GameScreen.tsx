@@ -47,9 +47,14 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
   const cardIds = room.board.length ? room.board : FALLBACK_BOARD
   // Her oyuncunun ıstakası kendine özel karışık: kimse diğerinin dizilişini bilemez. Yenilemede aynı kalır.
   const cardKey = cardIds.join(',')
-  const myCards = useMemo(() => seededShuffle(cardKey.split(','), `${uid}:${room.round}`), [cardKey, uid, room.round])
+  // Tohum koltuğa bağlı: koltuk başka cihaza devredilse de ıstaka aynı dizilir.
+  const seatSeed = me?.seed ?? uid
+  const myCards = useMemo(
+    () => seededShuffle(cardKey.split(','), `${seatSeed}:${room.round}`),
+    [cardKey, seatSeed, room.round],
+  )
 
-  const board = useBoard(`${BOARD_PREFIX}${code}:${uid}:${room.round}`)
+  const board = useBoard(`${BOARD_PREFIX}${code}:${uid}:${room.round}`, me?.knockedIds)
   const [guessOpen, setGuessOpen] = useState(false)
   const [resultsDismissed, setResultsDismissed] = useState(false)
   const [scoresOpen, setScoresOpen] = useState(false)
@@ -143,15 +148,17 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
   const others = [...rotated, ...late].filter((id) => id !== uid && players[id])
 
   // Devrilen kart sayısını diğerlerine bildir (kısa gecikmeyle: hızlı dokunuşlarda tek yazma).
-  const knockedCount = cardIds.filter((id) => board.closed.has(id)).length
-  const reportedKnocked = me?.knocked
+  const knockedList = cardIds.filter((id) => board.closed.has(id))
+  const knockedCount = knockedList.length
+  const knockedKey = knockedList.join(',')
+  const reportedKey = me?.knockedIds.join(',')
   useEffect(() => {
-    if (reportedKnocked === undefined || reportedKnocked === knockedCount) return
+    if (reportedKey === undefined || reportedKey === knockedKey) return
     const t = setTimeout(() => {
-      reportKnocked(code, uid, knockedCount).catch(() => {})
+      reportKnocked(code, uid, knockedKey ? knockedKey.split(',') : []).catch(() => {})
     }, 350)
     return () => clearTimeout(t)
-  }, [code, uid, knockedCount, reportedKnocked])
+  }, [code, uid, knockedKey, reportedKey])
 
   if (!me) return null
 

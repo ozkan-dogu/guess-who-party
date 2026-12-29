@@ -72,7 +72,7 @@ function Game() {
     // Harici (Firebase) duruma tepki: oturumu, URL'i ve presence aboneliğini temizlemek gerekiyor.
     // oxlint-disable-next-line react/set-state-in-effect
     if (room === null) exitRoom('Oda bulunamadı ya da kapandı.')
-    else if (!room.players[uid]) exitRoom('Artık bu odada değilsin.')
+    else if (!room.players[uid]) exitRoom('Artık bu odada değilsin. Koltuğun başka bir cihazdan devralınmış olabilir; geri almak için oda koduyla tekrar katıl.')
   }, [code, uid, room, exitRoom])
 
   if (error) return <Splash title="Bağlantı hatası" text={error} />

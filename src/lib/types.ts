@@ -13,6 +13,8 @@ export interface Player {
   joinedAt: number
   /** Board'unda devirdiği kart sayısı: diğerleri uzaktan ıstakasında görür (hangi kartlar olduğu değil). */
   knocked: number
+  /** Devirdiği kartlar: koltuk başka cihaza devredilince ıstaka aynen geri gelsin diye. */
+  knockedIds: string[]
   /** Bu turdaki tahmin sonucu. Tahmin eden (doğru ya da yanlış) tur bitene kadar sıra almaz. */
   outcome: Outcome
   /** Doğru bilenler arasındaki sıra (1 = ilk bilen); bilmediyse 0. */
@@ -21,6 +23,11 @@ export interface Player {
   roundPoints: number
   /** Odadaki tüm turların toplam puanı. */
   score: number
+  /**
+   * Koltuğun kalıcı kimliği (ilk katılan cihazın uid'si). Koltuk başka bir cihaza devredilse de
+   * değişmez: kişisel ıstaka dizilişi ve uzaktan görünen mini ıstaka buna göre karışır.
+   */
+  seed: string
 }
 
 export interface LastGuess {
@@ -69,8 +76,10 @@ export type OnlineMap = Record<string, boolean> | null
 
 type StringList = string[] | Record<string, string>
 
+type RawPlayer = Partial<Omit<Player, 'knockedIds'>> & { knockedIds?: StringList }
+
 type RawRoom = Partial<Omit<Room, 'players' | 'turnOrder' | 'categories' | 'board' | 'settings'>> & {
-  players?: Record<string, Partial<Player>>
+  players?: Record<string, RawPlayer>
   turnOrder?: StringList
   categories?: StringList
   board?: StringList
@@ -98,10 +107,12 @@ export function normalizeRoom(value: unknown): Room {
       assignedCardId: p.assignedCardId ?? null,
       joinedAt: p.joinedAt ?? 0,
       knocked: p.knocked ?? 0,
+      knockedIds: toList(p.knockedIds as StringList | undefined),
       outcome: p.outcome ?? null,
       rank: p.rank ?? 0,
       roundPoints: p.roundPoints ?? 0,
       score: p.score ?? 0,
+      seed: p.seed ?? id,
     }
   }
   const categories = toList(raw.categories)

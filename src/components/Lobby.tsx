@@ -5,7 +5,9 @@ import { isOnline } from '../lib/hooks'
 import {
   createRoom,
   GameError,
+  getJoinOptions,
   joinRoom,
+  reclaimSeat,
   leaveRoom,
   MAX_PLAYERS,
   MIN_PLAYERS,
@@ -14,6 +16,7 @@ import {
   setCategories,
   setTurnSeconds,
   startGame,
+  type JoinOptions,
 } from '../lib/roomService'
 import { PROFILE_KEY, readJSON, writeJSON } from '../lib/storage'
 import { sortedPlayerIds, type OnlineMap, type Profile, type Room } from '../lib/types'
@@ -61,31 +64,61 @@ export function Lobby({ uid, initialJoinCode, notice, onEnter }: LobbyProps) {
   const [joinCode, setJoinCode] = useState(initialJoinCode)
   const [busy, setBusy] = useState<'create' | 'join' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [choice, setChoice] = useState<{ code: string; options: JoinOptions } | null>(null)
 
   const name = profile.name.trim()
   const nameOk = name.length > 0
+  const clean: Profile = { name: name.slice(0, NAME_MAX), avatar: profile.avatar }
 
   async function run(kind: 'create' | 'join') {
-    if (!nameOk) {
+    // Koltuk devralan kişinin ad yazması gerekmez; ad sadece yeni oyuncu olurken şart.
+    if (!nameOk && kind === 'create') {
       setError('Önce adını yaz.')
       return
     }
-    const clean: Profile = { name: name.slice(0, NAME_MAX), avatar: profile.avatar }
-    writeJSON(PROFILE_KEY, clean)
+    if (nameOk) writeJSON(PROFILE_KEY, clean)
     setBusy(kind)
     setError(null)
     try {
       if (kind === 'create') {
         onEnter(await createRoom(uid, clean))
-      } else {
-        const code = normalizeCode(joinCode)
-        if (code.length !== 4) throw new GameError('Oda kodu 4 karakter olmalı.')
+        return
+      }
+      const code = normalizeCode(joinCode)
+      if (code.length !== 4) throw new GameError('Oda kodu 4 karakter olmalı.')
+      const options = await getJoinOptions(code, uid)
+      if (options.alreadyIn || options.seats.length === 0) {
+        if (!options.alreadyIn && !nameOk) throw new GameError('Önce adını yaz.')
         await joinRoom(code, uid, clean)
         onEnter(code)
+        return
       }
+      // Odada çevrimdışı oyuncular var: belki bu kişi onlardan biri. Seçtir.
+      setChoice({ code, options })
+      setBusy(null)
     } catch (e) {
       setError(errorText(e))
       setBusy(null)
+    }
+  }
+
+  async function chooseSeat(seatId: string | null) {
+    if (!choice) return
+    if (seatId === null && !nameOk) {
+      setError('Yeni oyuncu olarak katılmak için önce adını yaz.')
+      setChoice(null)
+      return
+    }
+    setBusy('join')
+    setError(null)
+    try {
+      if (seatId) await reclaimSeat(choice.code, uid, seatId)
+      else await joinRoom(choice.code, uid, clean)
+      onEnter(choice.code)
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(null)
+      setChoice(null)
     }
   }
 
@@ -192,7 +225,96 @@ export function Lobby({ uid, initialJoinCode, notice, onEnter }: LobbyProps) {
         </div>
       </div>
 
+      {choice && (
+        <SeatChooser
+          options={choice.options}
+          typedName={name}
+          busy={busy !== null}
+          onChoose={chooseSeat}
+          onCancel={() => setChoice(null)}
+        />
+      )}
     </main>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Koltuğu geri al: çevrimdışı oyuncunun yerine devam et                */
+/* ------------------------------------------------------------------ */
+
+interface SeatChooserProps {
+  options: JoinOptions
+  typedName: string
+  busy: boolean
+  onChoose: (seatId: string | null) => void
+  onCancel: () => void
+}
+
+function SeatChooser({ options, typedName, busy, onChoose, onCancel }: SeatChooserProps) {
+  const norm = (v: string) => v.trim().toLocaleLowerCase('tr')
+  // Yazdığı adla eşleşen koltuk en üstte.
+  const seats = [...options.seats].sort(
+    (a, b) => Number(norm(b.player.name) === norm(typedName)) - Number(norm(a.player.name) === norm(typedName)),
+  )
+  return (
+    <div className="safe-area fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-3xl border-2 border-amber-300/40 bg-gradient-to-b from-[#14532d] to-[#0b2018] p-5 shadow-2xl motion-safe:animate-pop">
+        <h2 className="text-2xl font-black">🪑 Koltuğunu geri al</h2>
+        <p className="mt-1 text-sm text-amber-100/80">
+          Bu odada şu an bağlı olmayan oyuncular var. Daha önce bu odadaysan (telefon değiştirdin, tarayıcı kapandı, linki
+          başka uygulamada açtın…) kendi koltuğunu seç: kartın, puanın ve sıran olduğu gibi kalır.
+        </p>
+
+        <ul className="mt-4 flex flex-col gap-2">
+          {seats.map(({ id, player }) => {
+            const match = typedName !== '' && norm(player.name) === norm(typedName)
+            return (
+              <li key={id}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onChoose(id)}
+                  className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left transition active:scale-[0.98] disabled:opacity-50 ${
+                    match ? 'bg-amber-300 text-amber-950' : 'bg-white/10'
+                  }`}
+                >
+                  <Avatar player={player} offline className="w-11 text-2xl" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-extrabold">{player.name} olarak devam et</span>
+                    <span className={`block text-xs ${match ? 'text-amber-900' : 'text-amber-100/70'}`}>
+                      {match ? 'Bu sen misin? · ' : ''}çevrimdışı · ⭐ {player.score} puan
+                    </span>
+                  </span>
+                  <span className="text-xl" aria-hidden>
+                    →
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+
+        <div className="mt-4 flex flex-col gap-2">
+          {options.canJoinNew ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onChoose(null)}
+              className="rounded-2xl border border-white/20 bg-white/5 py-3 font-bold active:scale-[0.98] disabled:opacity-50"
+            >
+              Hayır, yeni oyuncu olarak katıl{typedName ? ` (${typedName})` : ''}
+            </button>
+          ) : (
+            <p className="rounded-2xl bg-black/25 px-3 py-2 text-center text-xs text-amber-100/70">
+              Tur sürüyor: yeni oyuncu katılamaz, sadece bir koltuk devralınabilir.
+            </p>
+          )}
+          <button type="button" onClick={onCancel} className="text-sm text-amber-100/60 underline underline-offset-4">
+            Vazgeç
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 

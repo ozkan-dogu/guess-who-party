@@ -1,4 +1,4 @@
-import { ref, runTransaction } from 'firebase/database'
+import { get, ref, runTransaction } from 'firebase/database'
 import { BOARD_SIZE, buildPool, DEFAULT_CATEGORY_ID, getCategory, PLAYER_COLORS } from '../data/deck'
 import { isPhotoAvatar } from './photoAvatars'
 import { db } from './firebase'
@@ -85,6 +85,7 @@ function requireRoom(room: Room | null): Room {
 
 function resetRoundState(p: Player): void {
   p.knocked = 0
+  p.knockedIds = []
   p.outcome = null
   p.rank = 0
   p.roundPoints = 0
@@ -102,7 +103,7 @@ function toLobby(room: Room): Room {
   return { ...room, status: 'lobby', turnOrder: [], currentTurnIndex: 0, lastGuess: null, lastTimeout: null }
 }
 
-function newPlayer(profile: Profile, color: string, joinedAt: number): Player {
+function newPlayer(uid: string, profile: Profile, color: string, joinedAt: number): Player {
   return {
     name: profile.name,
     avatar: profile.avatar,
@@ -110,10 +111,12 @@ function newPlayer(profile: Profile, color: string, joinedAt: number): Player {
     assignedCardId: null,
     joinedAt,
     knocked: 0,
+    knockedIds: [],
     outcome: null,
     rank: 0,
     roundPoints: 0,
     score: 0,
+    seed: uid,
   }
 }
 
@@ -158,7 +161,7 @@ export async function createRoom(uid: string, profile: Profile): Promise<string>
       settings: { ...DEFAULT_SETTINGS },
       categories: [DEFAULT_CATEGORY_ID],
       board: [],
-      players: { [uid]: newPlayer(profile, PLAYER_COLORS[0], now) },
+      players: { [uid]: newPlayer(uid, profile, PLAYER_COLORS[0], now) },
     }
     // Kod doluysa (current !== null) iptal et ve yeni kod dene.
     const result = await runTransaction(roomRef(code), (current) => (current === null ? room : undefined), {
@@ -191,7 +194,63 @@ export async function joinRoom(code: string, uid: string, profile: Profile): Pro
     if (room.status === 'playing') throw new GameError('Bu odada tur devam ediyor. Tur bitince katılabilirsin.')
     if (Object.keys(room.players).length >= MAX_PLAYERS) throw new GameError('Oda dolu (en fazla 4 kişi).')
     const used = new Set(Object.values(room.players).map((p) => p.color))
-    room.players[uid] = newPlayer(profile, PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[0], Date.now())
+    room.players[uid] = newPlayer(uid, profile, PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[0], Date.now())
+    return room
+  })
+  requireRoom(room)
+}
+
+/** Devralınabilecek (sahibi çevrimdışı) bir koltuk. */
+export interface ReclaimableSeat {
+  id: string
+  player: Player
+}
+
+export interface JoinOptions {
+  /** Bu cihaz zaten odada: normal katılım yeter. */
+  alreadyIn: boolean
+  /** Yeni oyuncu olarak katılınabilir mi (tur sürmüyor ve oda dolu değil). */
+  canJoinNew: boolean
+  seats: ReclaimableSeat[]
+}
+
+/**
+ * Katılmadan önce odaya bakar: sahibi çevrimdışı olan koltukları listeler. Telefonu değişen, linki başka
+ * tarayıcıda açan ya da depolaması silinen oyuncu kendi koltuğunu seçip kaldığı yerden devam edebilir.
+ */
+export async function getJoinOptions(code: string, uid: string): Promise<JoinOptions> {
+  const [roomSnap, presenceSnap] = await Promise.all([get(roomRef(code)), get(ref(db, `presence/${code}`))])
+  if (!roomSnap.exists()) throw new GameError('Oda bulunamadı. Kodu kontrol et.')
+  const room = normalizeRoom(roomSnap.val())
+  const online = (presenceSnap.val() as Record<string, boolean> | null) ?? {}
+  const seats = sortedPlayerIds(room)
+    .filter((id) => id !== uid && !online[id])
+    .map((id) => ({ id, player: room.players[id] }))
+  return {
+    alreadyIn: Boolean(room.players[uid]),
+    canJoinNew: room.status !== 'playing' && Object.keys(room.players).length < MAX_PLAYERS,
+    seats,
+  }
+}
+
+/**
+ * Koltuğu bu cihaza devreder: kart, puan, tahmin sonucu, sıra ve host'luk aynen korunur.
+ * Eski cihaz geri gelirse kendini odada bulamaz ve ana ekrana döner.
+ */
+export async function reclaimSeat(code: string, uid: string, seatId: string): Promise<void> {
+  // Çevrimiçi birinin koltuğu kapılmasın (son anda geri bağlanmış olabilir).
+  const presence = await get(ref(db, `presence/${code}/${seatId}`))
+  if (presence.val() === true) throw new GameError('Bu oyuncu şu an çevrimiçi; koltuğu devralınamaz.')
+  const room = await mutateRoom(code, (room) => {
+    if (room.players[uid]) return room // zaten odadayım
+    const seat = room.players[seatId]
+    if (!seat) throw new GameError('Bu koltuk artık yok (oyuncu odadan çıkmış olabilir).')
+    room.players[uid] = { ...seat, seed: seat.seed || seatId }
+    delete room.players[seatId]
+    room.turnOrder = room.turnOrder.map((id) => (id === seatId ? uid : id))
+    if (room.hostId === seatId) room.hostId = uid
+    if (room.lastGuess?.playerId === seatId) room.lastGuess = { ...room.lastGuess, playerId: uid }
+    if (room.lastTimeout?.playerId === seatId) room.lastTimeout = { ...room.lastTimeout, playerId: uid }
     return room
   })
   requireRoom(room)
@@ -359,8 +418,9 @@ export async function leaveRoom(code: string, uid: string): Promise<void> {
  * Devrilen kart sayısını bildirir (sadece kendi oyuncu kaydı). Oyuncu odadan çıkarıldıysa
  * kaydı hayalet olarak yeniden yaratmamak için transaction ile ve kayıt varken yazar.
  */
-export async function reportKnocked(code: string, uid: string, knocked: number): Promise<void> {
+export async function reportKnocked(code: string, uid: string, knockedIds: string[]): Promise<void> {
+  const knocked = knockedIds.length
   await runTransaction(ref(db, `rooms/${code}/players/${uid}`), (current: Record<string, unknown> | null) =>
-    current === null ? undefined : { ...current, knocked },
+    current === null ? undefined : { ...current, knocked, knockedIds },
   )
 }

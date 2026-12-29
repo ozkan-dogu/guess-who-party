@@ -21,6 +21,9 @@ The in-game language is Turkish (*Kimim Ben?*), built for a New Year's Eve game 
   Anyone who has guessed sits out the rest of the round; scores add up across rounds
 - **21 categories** with 565 emoji cards (animals, sports, movies, food, places, numbers…),
   previewable before the game, playable alone or mixed
+- **Reconnect & seat reclaim**: refreshing, locking the phone or reopening the browser drops the player
+  right back into their seat. If someone switches phones or opens the link in another browser, they can
+  take over their offline seat and keep their card, score, turn and knocked-down cards
 - Phone-first details: forced landscape with a rotate hint, safe-area insets, wake lock,
   no double-tap zoom or pull-to-refresh, haptic feedback on Android
 - Optional photo avatars loaded from the database (kept out of the repository, see below)
