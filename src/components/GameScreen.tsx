@@ -3,11 +3,13 @@ import { FALLBACK_BOARD, getCard } from '../data/deck'
 import { useRemaining } from '../lib/clock'
 import { isOnline, useBoard, useWakeLock } from '../lib/hooks'
 import { seededShuffle } from '../lib/random'
-import { backToLobby, GameError, nextTurn, reportKnocked, resetRound, submitGuess } from '../lib/roomService'
+import { backToLobby, GameError, nextTurn, reportKnocked, resetRound, setGuessing, submitGuess } from '../lib/roomService'
+import { setSoundSettings, sfx, useSoundSettings } from '../lib/sound'
 import { BOARD_PREFIX } from '../lib/storage'
 import type { OnlineMap, Room } from '../lib/types'
 import { ActionBar } from './ActionBar'
 import { GameBoard } from './GameBoard'
+import { GuessEffects } from './GuessEffects'
 import { GuessModal } from './GuessModal'
 import { TopBar } from './TopBar'
 import { WinnerModal } from './WinnerModal'
@@ -93,24 +95,9 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
     if (currentId === uid) {
       showToast('Sıra sende! 🎯', 'turn')
       navigator.vibrate?.(120)
+      sfx.myTurn()
     }
   }, [currentId, uid, showToast])
-
-  // Tahminleri herkese duyur. Ref mevcut değerle başlar: sayfa yenilenince eski tahmin tekrar gösterilmez.
-  const seenGuess = useRef(room.lastGuess?.ts ?? null)
-  useEffect(() => {
-    const g = room.lastGuess
-    if (!g || g.ts === seenGuess.current) return
-    seenGuess.current = g.ts
-    const p = players[g.playerId]
-    const who = g.playerId === uid ? 'Sen' : (p?.name ?? 'Biri')
-    if (g.correct) {
-      showToast(`🎉 ${who} kartını bildi! ${p?.rank ?? ''}. sıra, +${p?.roundPoints ?? 0} puan`, 'good')
-    } else {
-      const card = getCard(g.cardId)
-      showToast(`❌ ${who}: "${card?.name ?? '?'}" dedi, yanlış! 0 puan, tur dışı`, 'error')
-    }
-  }, [room.lastGuess, uid, players, showToast])
 
   // Süre dolumlarını duyur.
   const seenTimeout = useRef(room.lastTimeout?.ts ?? null)
@@ -125,6 +112,13 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
   const turnSeconds = room.settings.turnSeconds
   const deadline = playing && turnSeconds > 0 && room.turnStartedAt > 0 ? room.turnStartedAt + turnSeconds * 1000 : null
   const remainingMs = useRemaining(deadline)
+
+  // Son 10 saniye: her saniye tik (son 3 saniye daha tiz)
+  const secondsLeft = remainingMs === null ? null : Math.ceil(remainingMs / 1000)
+  useEffect(() => {
+    if (secondsLeft === null || secondsLeft > 10 || secondsLeft <= 0) return
+    sfx.tick(secondsLeft <= 3)
+  }, [secondsLeft])
   const timeoutFired = useRef<string | null>(null)
   useEffect(() => {
     if (deadline === null || remainingMs === null) return
@@ -167,6 +161,16 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
   const expected = { round: room.round, index: room.currentTurnIndex, startedAt: room.turnStartedAt }
   const endTurn = () => run(() => nextTurn(code, expected))
 
+  // Tahmin ekranını açınca herkese "X tahmin ediyor…" gider; vazgeçince kalkar.
+  const openGuess = () => {
+    setGuessOpen(true)
+    setGuessing(code, uid, true).catch(() => {})
+  }
+  const cancelGuess = () => {
+    setGuessOpen(false)
+    setGuessing(code, uid, false).catch(() => {})
+  }
+
   const guess = (cardId: string) =>
     run(async () => {
       const correct = await submitGuess(code, uid, cardId)
@@ -177,10 +181,25 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
 
   const currentName = currentId ? (players[currentId]?.name ?? null) : null
   const lowTime = remainingMs !== null && remainingMs <= 10_000
+  // Son şans: tek kişi kaldı, sınırlı soru hakkı var.
+  const lastChance = playing && room.lastChanceLeft !== null ? room.lastChanceLeft : null
+  const mustGuess = isMyTurn && lastChance === 0
+  const bannerText = isMyTurn
+    ? lastChance === null
+      ? '🎯 Sıra sende: soru sor, kartları devir!'
+      : lastChance === 0
+        ? '⚠️ Soru hakkın bitti: şimdi tahmin et!'
+        : `⏳ Son şans! Kalan soru hakkın: ${lastChance}`
+    : lastChance === null
+      ? `🎯 ${currentName ?? '…'} soruyor`
+      : lastChance === 0
+        ? `⚠️ ${currentName ?? '…'} soru hakkını bitirdi, tahmin etmeli`
+        : `⏳ ${currentName ?? '…'} son şansında: ${lastChance} soru hakkı`
 
   return (
-    <div className="safe-area relative flex h-dvh w-screen overflow-hidden">
+    <div id="game-root" className="safe-area relative flex h-dvh w-screen overflow-hidden">
       <Garland />
+      <SoundToggles />
 
       <div className="relative flex min-w-0 flex-1 flex-col">
         {/* Sıra kimde + kalan süre: üstte ortada */}
@@ -191,7 +210,7 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
                 isMyTurn ? 'bg-amber-300 text-amber-950 motion-safe:animate-turn-glow' : 'bg-black/45 text-amber-50'
               }`}
             >
-              {isMyTurn ? '🎯 Sıra sende: soru sor, kartları devir!' : `🎯 ${currentName ?? '…'} soruyor`}
+              {bannerText}
             </p>
           )}
           {playing && remainingMs !== null && (
@@ -220,7 +239,10 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
           className="min-h-0 flex-1 px-[1dvh] pt-[1dvh] pb-[1.4dvh]"
           cardIds={myCards}
           closed={board.closed}
-          onToggle={board.toggle}
+          onToggle={(id) => {
+            sfx.knock()
+            board.toggle(id)
+          }}
           glow={isMyTurn}
         />
       </div>
@@ -234,15 +256,17 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
         remaining={cardIds.length - knockedCount}
         total={cardIds.length}
         busy={busy}
-        onGuess={() => setGuessOpen(true)}
+        onGuess={openGuess}
         onEndTurn={endTurn}
+        mustGuess={mustGuess}
+        questionsLeft={isMyTurn ? lastChance : null}
         onResetBoard={board.reset}
         onShowResults={() => (playing ? setScoresOpen(true) : setResultsDismissed(false))}
         onLeave={onLeave}
       />
 
       {playing && isMyTurn && !iAmDone && guessOpen && (
-        <GuessModal cardIds={myCards} closed={board.closed} busy={busy} onCancel={() => setGuessOpen(false)} onConfirm={guess} />
+        <GuessModal cardIds={myCards} closed={board.closed} busy={busy} onCancel={cancelGuess} onConfirm={guess} />
       )}
 
       {playing && scoresOpen && (
@@ -272,6 +296,8 @@ export function GameScreen({ uid, code, room, online, onLeave }: GameScreenProps
           onClose={() => setResultsDismissed(true)}
         />
       )}
+
+      <GuessEffects room={room} uid={uid} />
 
       <div className="pointer-events-none fixed inset-x-0 top-[8dvh] z-50 flex flex-col items-center gap-2">
         {toasts.map((t) => (
@@ -323,6 +349,36 @@ function Garland() {
           />
         )
       })}
+    </div>
+  )
+}
+
+/** Sağ üstte: efekt ve müzik aç/kapa (bu cihaza özel, hatırlanır). */
+function SoundToggles() {
+  const { sfx: sfxOn, music: musicOn } = useSoundSettings()
+  const btn =
+    'grid size-[min(7dvh,40px)] place-items-center rounded-full bg-black/45 text-[length:min(3.6dvh,20px)] shadow-lg active:scale-90'
+  return (
+    <div className="absolute top-[0.8dvh] right-[calc(clamp(112px,17vw,180px)+1dvh)] z-30 flex gap-[1dvh]">
+      <button
+        type="button"
+        aria-pressed={sfxOn}
+        aria-label={sfxOn ? 'Ses efektlerini kapat' : 'Ses efektlerini aç'}
+        onClick={() => setSoundSettings({ sfx: !sfxOn })}
+        className={`${btn} ${sfxOn ? '' : 'opacity-50'}`}
+      >
+        {sfxOn ? '🔊' : '🔇'}
+      </button>
+      <button
+        type="button"
+        aria-pressed={musicOn}
+        aria-label={musicOn ? 'Müziği kapat' : 'Müziği aç'}
+        onClick={() => setSoundSettings({ music: !musicOn })}
+        className={`${btn} relative ${musicOn ? '' : 'opacity-50'}`}
+      >
+        🎵
+        {!musicOn && <span className="absolute h-[2px] w-[70%] rotate-45 rounded bg-rose-400" />}
+      </button>
     </div>
   )
 }

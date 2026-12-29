@@ -16,6 +16,10 @@ interface ActionBarProps {
   busy: boolean
   onGuess: () => void
   onEndTurn: () => void
+  /** Son şansta soru hakkı bitti: sırayı bitiremez, tahmin etmek zorunda. */
+  mustGuess?: boolean
+  /** Son şansta kalan soru hakkı (benim sıramdayken); normalde null. */
+  questionsLeft?: number | null
   onResetBoard: () => void
   onShowResults: () => void
   onLeave: () => void
@@ -108,8 +112,12 @@ export function ActionBar(props: ActionBarProps) {
             <Btn tone="primary" disabled={!isMyTurn || busy} onClick={props.onGuess}>
               🎯 Tahmin Et
             </Btn>
-            <Btn disabled={!isMyTurn || busy} onClick={props.onEndTurn}>
-              Sırayı Bitir ➡️
+            <Btn disabled={!isMyTurn || busy || props.mustGuess} onClick={props.onEndTurn}>
+              {props.mustGuess
+                ? 'Hak bitti, tahmin et!'
+                : props.questionsLeft != null
+                  ? `Sırayı Bitir (${props.questionsLeft} hak)`
+                  : 'Sırayı Bitir ➡️'}
             </Btn>
           </>
         )}

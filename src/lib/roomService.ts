@@ -5,6 +5,7 @@ import { db } from './firebase'
 import { serverNow } from './clock'
 import {
   DEFAULT_SETTINGS,
+  LAST_CHANCE_OPTIONS,
   normalizeRoom,
   pointsForRank,
   sortedPlayerIds,
@@ -17,22 +18,21 @@ import {
 export const MIN_PLAYERS = 2
 export const MAX_PLAYERS = 4
 
-// 0/O ve 1/I karışmasın diye çıkarıldı.
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+/** Oda kodu: 3 haneli sayı (100-999). Söylemesi ve yazması kolay; oyun arkadaşlar arası. */
+export const CODE_LENGTH = 3
+/** Bu kadar eski odaların kodu yeni odaya verilebilir (1000 kod tükenmesin diye). */
+const STALE_ROOM_MS = 12 * 60 * 60 * 1000
 
 /** Kullanıcıya gösterilecek, beklenen oyun hataları. */
 export class GameError extends Error {}
 
 export function normalizeCode(input: string): string {
-  return input
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 4)
+  return input.replace(/[^0-9]/g, '').slice(0, CODE_LENGTH)
 }
 
 function randomCode(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(4))
-  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
+  const [n] = crypto.getRandomValues(new Uint32Array(1))
+  return String(100 + (n % 900)) // 100-999: baştaki sıfır karışıklığı olmasın
 }
 
 function shuffle<T>(items: T[]): T[] {
@@ -100,7 +100,16 @@ function clearCards(room: Room): void {
 
 function toLobby(room: Room): Room {
   clearCards(room)
-  return { ...room, status: 'lobby', turnOrder: [], currentTurnIndex: 0, lastGuess: null, lastTimeout: null }
+  return {
+    ...room,
+    status: 'lobby',
+    turnOrder: [],
+    currentTurnIndex: 0,
+    lastGuess: null,
+    lastTimeout: null,
+    guessing: null,
+    lastChanceLeft: null,
+  }
 }
 
 function newPlayer(uid: string, profile: Profile, color: string, joinedAt: number): Player {
@@ -130,22 +139,51 @@ function isActive(room: Room, id: string | undefined): boolean {
  * Aktif kimse kalmadıysa tur biter. Tahmin etmiş (doğru/yanlış) oyuncular hep atlanır.
  */
 function giveTurnFrom(room: Room, startIdx: number): Room {
+  room.guessing = null
   const n = room.turnOrder.length
   for (let step = 0; step < n; step++) {
     const idx = (startIdx + step) % n
     if (isActive(room, room.turnOrder[idx])) {
       room.currentTurnIndex = idx
       room.turnStartedAt = serverNow()
+      // Tek aktif oyuncu kaldıysa "son şans" başlar: sınırlı soru hakkı.
+      const activeCount = room.turnOrder.filter((id) => isActive(room, id)).length
+      if (activeCount === 1 && room.lastChanceLeft === null && room.settings.lastChanceQuestions > 0) {
+        room.lastChanceLeft = room.settings.lastChanceQuestions
+      }
       return room
     }
   }
-  return { ...room, status: 'finished' }
+  return { ...room, status: 'finished', guessing: null }
+}
+
+/**
+ * Sırayı bitirme / süre dolması. Son şans modundaysa sıra aynı oyuncuda kalır ve bir hak düşer;
+ * hak kalmamışken bitirilirse (ya da süre dolarsa) oyuncu tahmin etmemiş sayılır: 0 puan, tur biter.
+ */
+function endTurn(room: Room): Room {
+  const currentId = room.turnOrder[room.currentTurnIndex]
+  if (room.lastChanceLeft !== null && isActive(room, currentId)) {
+    if (room.lastChanceLeft > 0) {
+      room.lastChanceLeft -= 1
+      room.turnStartedAt = serverNow()
+      room.guessing = null
+      return room
+    }
+    const me = room.players[currentId]
+    me.outcome = 'wrong'
+    me.rank = 0
+    me.roundPoints = 0
+    room.lastGuess = { playerId: currentId, cardId: '', correct: false, ts: serverNow(), reason: 'outOfChances' }
+    return advanceTurn(room)
+  }
+  return advanceTurn(room)
 }
 
 const advanceTurn = (room: Room) => giveTurnFrom(room, room.currentTurnIndex + 1)
 
 export async function createRoom(uid: string, profile: Profile): Promise<string> {
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 30; attempt++) {
     const code = randomCode()
     const now = Date.now()
     const room: Room = {
@@ -159,14 +197,19 @@ export async function createRoom(uid: string, profile: Profile): Promise<string>
       round: 0,
       createdAt: now,
       settings: { ...DEFAULT_SETTINGS },
+      guessing: null,
+      lastChanceLeft: null,
       categories: [DEFAULT_CATEGORY_ID],
       board: [],
       players: { [uid]: newPlayer(uid, profile, PLAYER_COLORS[0], now) },
     }
-    // Kod doluysa (current !== null) iptal et ve yeni kod dene.
-    const result = await runTransaction(roomRef(code), (current) => (current === null ? room : undefined), {
-      applyLocally: false,
-    })
+    // Kod boşsa ya da 12 saatten eski bir odaya aitse al; değilse iptal et ve yeni kod dene.
+    const result = await runTransaction(
+      roomRef(code),
+      (current: { createdAt?: number } | null) =>
+        current === null || now - (current.createdAt ?? 0) > STALE_ROOM_MS ? room : undefined,
+      { applyLocally: false },
+    )
     if (result.committed) return code
   }
   throw new GameError('Oda oluşturulamadı, tekrar dene.')
@@ -267,6 +310,26 @@ export async function setCategories(code: string, categoryIds: string[]): Promis
   })
 }
 
+/** Tahmin ekranı açıldı/kapandı: herkese "X tahmin ediyor…" gösterilsin. */
+export async function setGuessing(code: string, uid: string, active: boolean): Promise<void> {
+  await mutateRoom(code, (room) => {
+    if (room.status !== 'playing' || room.turnOrder[room.currentTurnIndex] !== uid) return undefined
+    if (active === (room.guessing?.playerId === uid)) return undefined
+    room.guessing = active ? { playerId: uid, ts: serverNow() } : null
+    return room
+  })
+}
+
+/** Ayarlar: son kalan oyuncunun soru hakkı (0 = sınırsız). */
+export async function setLastChanceQuestions(code: string, questions: number): Promise<void> {
+  if (!LAST_CHANCE_OPTIONS.includes(questions)) throw new GameError('Geçersiz değer.')
+  await mutateRoom(code, (room) => {
+    if (room.status === 'playing') throw new GameError('Tur sürerken ayar değişmez.')
+    room.settings = { ...room.settings, lastChanceQuestions: questions }
+    return room
+  })
+}
+
 /** Ayarlar: kişi başı sıra süresi. */
 export async function setTurnSeconds(code: string, seconds: number): Promise<void> {
   if (!TURN_SECONDS_OPTIONS.includes(seconds)) throw new GameError('Geçersiz süre.')
@@ -325,6 +388,8 @@ export async function startGame(code: string): Promise<void> {
       turnStartedAt: serverNow(),
       lastGuess: null,
       lastTimeout: null,
+      guessing: null,
+      lastChanceLeft: null,
       board,
       round,
     }
@@ -355,7 +420,7 @@ export async function nextTurn(
       if (serverNow() < room.turnStartedAt + room.settings.turnSeconds * 1000) return undefined
       room.lastTimeout = { playerId: room.turnOrder[room.currentTurnIndex], ts: serverNow() }
     }
-    return advanceTurn(room)
+    return endTurn(room)
   })
 }
 
@@ -381,7 +446,7 @@ export async function submitGuess(code: string, uid: string, cardId: string): Pr
       me.rank = 0
       me.roundPoints = 0
     }
-    room.lastGuess = { playerId: uid, cardId, correct, ts: serverNow() }
+    room.lastGuess = { playerId: uid, cardId, correct, ts: serverNow(), reason: 'guess' }
     return advanceTurn(room)
   })
   return requireRoom(room).lastGuess?.correct === true

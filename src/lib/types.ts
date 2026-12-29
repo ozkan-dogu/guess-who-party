@@ -32,18 +32,27 @@ export interface Player {
 
 export interface LastGuess {
   playerId: string
+  /** Tahmin edilen kart; son şans hakkı tahminsiz bittiyse boş. */
   cardId: string
   correct: boolean
   ts: number
+  /** guess: tahmin etti; outOfChances: son kalan oyuncu soru hakkını tahmin etmeden bitirdi (0 puan). */
+  reason: 'guess' | 'outOfChances'
 }
 
 export interface Settings {
   /** Kişi başı sıra süresi (saniye). 0 = süre yok. */
   turnSeconds: number
+  /**
+   * Tek kişi kalınca kaç soru hakkı var (0 = sınırsız). Haklar bitince tahmin etmek zorunda;
+   * etmezse yanlış tahmin gibi 0 puan. Böylece son kalan sınırsız soruyla puanı garantileyemez.
+   */
+  lastChanceQuestions: number
 }
 
 export const TURN_SECONDS_OPTIONS = [0, 30, 45, 60, 90, 120]
-export const DEFAULT_SETTINGS: Settings = { turnSeconds: 60 }
+export const LAST_CHANCE_OPTIONS = [1, 2, 3, 5, 0]
+export const DEFAULT_SETTINGS: Settings = { turnSeconds: 60, lastChanceQuestions: 3 }
 
 export interface Room {
   status: RoomStatus
@@ -53,6 +62,10 @@ export interface Room {
   /** Mevcut sıranın başladığı an (sunucu saatiyle ms). Süre buna göre işler. */
   turnStartedAt: number
   lastGuess: LastGuess | null
+  /** Şu an tahmin ekranını açmış oyuncu: herkese "X tahmin ediyor…" gösterilir. */
+  guessing: { playerId: string; ts: number } | null
+  /** Son kalan oyuncunun kalan soru hakkı; null = son şans modu başlamadı. */
+  lastChanceLeft: number | null
   /** Son süre dolması: herkese "süresi doldu" bildirimi için. */
   lastTimeout: { playerId: string; ts: number } | null
   /** Her dağıtımda artar; kişisel board'un localStorage anahtarında kullanılır. */
@@ -122,11 +135,16 @@ export function normalizeRoom(value: unknown): Room {
     turnOrder: toList(raw.turnOrder),
     currentTurnIndex: raw.currentTurnIndex ?? 0,
     turnStartedAt: raw.turnStartedAt ?? 0,
-    lastGuess: raw.lastGuess ?? null,
+    lastGuess: raw.lastGuess ? { ...raw.lastGuess, reason: raw.lastGuess.reason ?? 'guess' } : null,
+    guessing: raw.guessing ?? null,
+    lastChanceLeft: raw.lastChanceLeft ?? null,
     lastTimeout: raw.lastTimeout ?? null,
     round: raw.round ?? 0,
     createdAt: raw.createdAt ?? 0,
-    settings: { turnSeconds: raw.settings?.turnSeconds ?? DEFAULT_SETTINGS.turnSeconds },
+    settings: {
+      turnSeconds: raw.settings?.turnSeconds ?? DEFAULT_SETTINGS.turnSeconds,
+      lastChanceQuestions: raw.settings?.lastChanceQuestions ?? DEFAULT_SETTINGS.lastChanceQuestions,
+    },
     categories: categories.length ? categories : [DEFAULT_CATEGORY_ID],
     board: toList(raw.board),
     players,

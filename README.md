@@ -10,7 +10,7 @@ The in-game language is Turkish (*Kimim Ben?*), built for a New Year's Eve game 
 
 ## Features
 
-- **Rooms with 4-letter codes** and share links, no sign-up (anonymous Firebase Auth)
+- **Rooms with 3-digit codes** and share links, no sign-up (anonymous Firebase Auth)
 - **Card rack**: three tiered shelves; tap a card to knock it down, tap again to stand it back up.
   Each player's rack is shuffled differently, so nobody can read another player's eliminations
 - **The table**: opponents' forehead cards, their racks seen from afar (how many cards are still

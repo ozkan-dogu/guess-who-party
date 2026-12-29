@@ -4,7 +4,8 @@ import { Lobby, WaitingRoom } from './components/Lobby'
 import { RotateWarning } from './components/RotateWarning'
 import { firebaseConfigured } from './lib/firebase'
 import { useAnonymousAuth, usePresence, useRoom } from './lib/hooks'
-import { leaveRoom, normalizeCode } from './lib/roomService'
+import { useBackgroundMusic } from './lib/sound'
+import { CODE_LENGTH, leaveRoom, normalizeCode } from './lib/roomService'
 import { readJSON, removeKey, SESSION_KEY, writeJSON } from './lib/storage'
 
 function Splash({ title, text }: { title?: string; text: string }) {
@@ -33,7 +34,7 @@ function setUrlCode(code: string | null) {
 function initialSession(): { code: string | null; invite: string } {
   const invite = normalizeCode(new URLSearchParams(location.search).get('oda') ?? '')
   const saved = readJSON<string | null>(SESSION_KEY, null)
-  if (invite.length === 4 && invite !== saved) return { code: null, invite }
+  if (invite.length === CODE_LENGTH && invite !== saved) return { code: null, invite }
   return { code: saved, invite }
 }
 
@@ -44,6 +45,8 @@ function Game() {
   const [notice, setNotice] = useState<string | null>(null)
   const room = useRoom(uid ? code : null)
   const online = usePresence(code, uid)
+  // Oyun ekranındayken (tur sürerken ve tur sonunda) kısık arka plan müziği.
+  useBackgroundMusic(Boolean(code && room && room.status !== 'lobby' && uid && room.players[uid]))
 
   const enterRoom = useCallback((next: string) => {
     writeJSON(SESSION_KEY, next)

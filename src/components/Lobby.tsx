@@ -3,6 +3,7 @@ import { AVATARS, DEFAULT_AVATAR_ID, type AvatarOption } from '../data/deck'
 import { isPhotoAvatar, usePhotoAvatars } from '../lib/photoAvatars'
 import { isOnline } from '../lib/hooks'
 import {
+  CODE_LENGTH,
   createRoom,
   GameError,
   getJoinOptions,
@@ -14,6 +15,7 @@ import {
   normalizeCode,
   resetScores,
   setCategories,
+  setLastChanceQuestions,
   setTurnSeconds,
   startGame,
   type JoinOptions,
@@ -85,7 +87,7 @@ export function Lobby({ uid, initialJoinCode, notice, onEnter }: LobbyProps) {
         return
       }
       const code = normalizeCode(joinCode)
-      if (code.length !== 4) throw new GameError('Oda kodu 4 karakter olmalı.')
+      if (code.length !== CODE_LENGTH) throw new GameError('Oda kodu 3 haneli bir sayı olmalı.')
       const options = await getJoinOptions(code, uid)
       if (options.alreadyIn || options.seats.length === 0) {
         if (!options.alreadyIn && !nameOk) throw new GameError('Önce adını yaz.')
@@ -208,15 +210,17 @@ export function Lobby({ uid, initialJoinCode, notice, onEnter }: LobbyProps) {
               <input
                 value={joinCode}
                 onChange={(e) => setJoinCode(normalizeCode(e.target.value))}
-                placeholder="KOD"
+                placeholder="123"
                 aria-label="Oda kodu"
-                autoCapitalize="characters"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={CODE_LENGTH}
                 autoCorrect="off"
                 spellCheck={false}
                 enterKeyHint="go"
-                className="w-0 min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-950/60 px-4 py-3 text-center text-xl font-black tracking-[0.4em] uppercase outline-none focus:border-amber-300"
+                className="w-0 min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-950/60 px-4 py-3 text-center text-xl font-black tracking-[0.5em] outline-none focus:border-amber-300"
               />
-              <button type="submit" className={secondaryBtn} disabled={busy !== null || joinCode.length !== 4}>
+              <button type="submit" className={secondaryBtn} disabled={busy !== null || joinCode.length !== CODE_LENGTH}>
                 {busy === 'join' ? '…' : 'Katıl'}
               </button>
             </form>
@@ -474,6 +478,7 @@ export function WaitingRoom({ uid, code, room, online, onLeave }: WaitingRoomPro
           settings={room.settings}
           editable={canControl}
           onTurnSeconds={(sec) => setTurnSeconds(code, sec).catch((e: unknown) => setError(errorText(e)))}
+          onLastChance={(q) => setLastChanceQuestions(code, q).catch((e: unknown) => setError(errorText(e)))}
           onResetScores={() => resetScores(code).catch((e: unknown) => setError(errorText(e)))}
           onClose={() => setSettingsOpen(false)}
         />
