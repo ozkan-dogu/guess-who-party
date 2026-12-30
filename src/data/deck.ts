@@ -43,6 +43,7 @@ const RAW: Array<{ id: string; name: string; icon: string; bg: string; items: It
       ['Şampanya', '🍾'], ['Kurabiye', '🍪'], ['Hindi', '🦃'], ['Mandalina', '🍊'],
       ['Kestane', '🌰'], ['Konfeti', '🎊'], ['Gece Yarısı', '🕛'], ['Eldiven', '🧤'],
       ['Atkı', '🧣'], ['Kutup Ayısı', '🐻‍❄️'], ['Penguen', '🐧'], ['Piyango Bileti', '🎫'],
+      ['Sıcak Çikolata', '🍫'], ['Şömine', '🧱'], ['Şarap', '🍷'],
     ],
   },
   {
@@ -87,12 +88,14 @@ const RAW: Array<{ id: string; name: string; icon: string; bg: string; items: It
     bg: '#fce7f3',
     items: [
       ['Yoyo', '🪀'], ['Matruşka', '🪆'], ['Balonlar', '🎈'], ['Oyuncak Ayı', '🧸'],
-      ['Kaykay', '🛹'], ['Trotinet', '🛴'], ['Kaydırak', '🛝'], ['Oyuncak Tren', '🚂'],
+      ['Kaykay', '🛹'], ['Scooter', '🛴'], ['Kaydırak', '🛝'], ['Oyuncak Tren', '🚂'],
       ['Frizbi', '🥏'], ['Zar', '🎲'], ['Boya Kalemleri', '🖍️'], ['Oyun Kolu', '🎮'],
       ['Atlıkarınca', '🎠'], ['Oyuncak Robot', '🤖'], ['Köpük Baloncuğu', '🫧'], ['İskambil', '🃏'],
       ['Pinyata', '🪅'], ['Yapboz', '🧩'], ['Kumdan Kale', '🏰'],
       ['Lastik Ördek', '🦆'], ['Uçurtma', '🪁'], ['Sihirli Değnek', '🪄'], ['Kum Kovası', '🪣'],
       ['Oyuncak Araba', '🚙'],
+      ['Satranç', '♟️'], ['Basketbol Topu', '🏀'], ['Su Tabancası', '🔫'], ['Bomerang', '🪃'],
+      ['Atari', '🕹️'], ['Slime', '🟢'],
     ],
   },
   {
@@ -107,6 +110,10 @@ const RAW: Array<{ id: string; name: string; icon: string; bg: string; items: It
       ['Sihirli Lamba', '🪔'], ['Tepegöz', '👁️'], ['Zehirli Elma', '🍎'], ['Sihirli Ayna', '🪞'],
       ['Robin Hood', '🪶'], ['Deniz Kızı', '🧜‍♀️'], ['Anka Kuşu', '🐦‍🔥'], ['Ejderha', '🐉'],
       ['Baba Yaga', '🧹'], ['Truva Atı', '🐎'], ['Tek Boynuzlu At', '🦄'], ['Vampir', '🧛'],
+      ['Külkedisi', '👗'], ['Dev', '👹'], ['Büyücü', '🧙'],
+      ['Prens', '👑'], ['Pinokyo', '🪵'], ['Zombi', '🧟'], ['Zeus', '⚡'],
+      ['Poseidon', '🔱'], ['Herkül', '💪'], ['Şato', '🏰'],
+      ['Şirin Baba', '👴'], ['Alaaddin', '👳'], ['Keloğlan', '👦'],
     ],
   },
   {
@@ -121,6 +128,7 @@ const RAW: Array<{ id: string; name: string; icon: string; bg: string; items: It
       ['Zaman Makinesi', '⏳'], ['Süper Kahraman', '🦸‍♀️'], ['3D Gözlük', '🕶️'], ['Işın Tabancası', '🔫'],
       ['Film Kamerası', '🎥'], ['Kristal Küre', '🔮'], ['Uzaylı', '👽'], ['Hazine Haritası', '🗺️'],
       ['Canavar', '👾'], ['Dev Goril', '🏙️'], ['Titanik', '🚢'], ['Gizli Ajan', '🕵️'],
+      ['Oscar Ödülü', '🏆'], ['Harry Potter', '⚡'], ['Spider-Man', '🕷️'],
     ],
   },
   {
@@ -311,6 +319,7 @@ const RAW: Array<{ id: string; name: string; icon: string; bg: string; items: It
       ['Not Kâğıdı', '📝'], ['Takvim', '📅'], ['Diploma', '📜'], ['Küre', '🌐'],
       ['Sandviç', '🥪'], ['Meyve Suyu', '🧃'], ['Okul Geçidi', '🚸'], ['Pano', '📋'],
       ['Klasör', '📂'], ['Mektup', '✉️'], ['Tablet', '📱'], ['Kâğıt', '📄'],
+      ['Tebeşir', '⚪'], ['Kara Tahta', '⬛'], ['Kantin', '🍱'],
     ],
   },
   {
@@ -340,6 +349,26 @@ const RAW: Array<{ id: string; name: string; icon: string; bg: string; items: It
       ['Kaktüs', '🌵'], ['Palmiye', '🌴'], ['Ağaç', '🌳'], ['Çam Ağacı', '🌲'],
       ['Akçaağaç Yaprağı', '🍁'], ['Kuru Yaprak', '🍂'], ['Dört Yapraklı Yonca', '🍀'], ['Kaya', '🪨'],
       ['Odun', '🪵'], ['Deniz Kabuğu', '🐚'], ['Parçalı Bulutlu', '⛅'], ['Kuş Yuvası', '🪺'],
+    ],
+  },
+  {
+    id: 'yiyecekler',
+    name: 'Yiyecekler',
+    icon: '🍕',
+    bg: '#fed7aa',
+    items: [
+      ['Pizza', '🍕'], ['Hamburger', '🍔'], ['Hot Dog', '🌭'], ['Patates Kızartması', '🍟'],
+      ['Taco', '🌮'], ['Sandviç', '🥪'], ['Dürüm', '🌯'], ['Patlamış Mısır', '🍿'],
+      ['Pretzel', '🥨'], ['Çıtır Tavuk', '🍗'],
+      ['Döner', '🥙'], ['Lahmacun', '🫓'], ['Mantı', '🥟'], ['İçli Köfte', '🍢'],
+      ['Pilav', '🍚'], ['Kuru Fasulye', '🍲'], ['Menemen', '🥘'], ['Börek', '🫔'],
+      ['Mercimek Çorbası', '🥣'], ['Sütlaç', '🍮'],
+      ['Sushi', '🍣'], ['Makarna', '🍝'], ['Ramen', '🍜'], ['Kruvasan', '🥐'],
+      ['Krep', '🥞'], ['Falafel', '🧆'],
+      ['Pasta', '🍰'], ['Donut', '🍩'], ['Cupcake', '🧁'], ['Kurabiye', '🍪'],
+      ['Dondurma', '🍦'], ['Çikolata', '🍫'], ['Waffle', '🧇'], ['Lokum', '🍬'],
+      ['Peynir', '🧀'], ['Zeytin', '🫒'], ['Haşlanmış Yumurta', '🥚'], ['Bal', '🍯'],
+      ['Sucuk', '🥓'], ['Simit', '🥯'],
     ],
   },
 ]
